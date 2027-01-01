@@ -610,6 +610,11 @@ export default function App() {
       </div>
       {viewMode === 'admin' ? (
         <div>
+		)}
+
+          {!loadingAdmin && adminData && adminTab === 'log' && (
+            <div className="card">
+              <strong>Log Tanggal {adminData?.tanggal || adminDate} ({adminData?.logs?.length || 0})</strong>
           <div className="card">
             <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
               <strong style={{ flex: 1 }}>Filter Tanggal Log</strong>
@@ -724,7 +729,7 @@ export default function App() {
             </div>
           )}
             <div className="card">
-              <strong>Log Tanggal {adminData.tanggal} ({adminData.logs.length})</strong>
+              <strong>Log Tanggal {adminData?.tanggal || adminDate} ({adminData?.logs?.length || 0})</strong>
               {adminData.logs.length === 0 ? (
                 <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>Belum ada laporan pada tanggal ini.</p>
               ) : (
@@ -756,7 +761,7 @@ export default function App() {
               )}
             </div>
           )}
-
+          
           {!loadingAdmin && adminData && adminTab === 'rekap' && (
             <div className="card">
               <strong>
