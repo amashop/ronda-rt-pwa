@@ -563,7 +563,7 @@ export default function App() {
             </>
           )}
         </div>
-        </div>
+     
 
         <div className="card">
           <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
