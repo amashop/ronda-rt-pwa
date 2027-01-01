@@ -11,6 +11,7 @@ const API_URL = import.meta.env.VITE_API_URL || DEFAULT_API_URL;
 
 const CUACA_LIST = ['Cerah', 'Mendung', 'Gerimis', 'Hujan'];
 const KEADAAN_LIST = ['Aman', 'Waspada', 'Ada Kejadian'];
+const ALASAN_IZIN_LIST = ['Sakit', 'Izin Keluarga/Kerja', 'Tukar Jadwal', 'Lain-lain'];
 const SESSION_KEY = 'ronda_rt_user';
 
 function mapWmoToCuaca(code) {
@@ -41,19 +42,29 @@ export default function App() {
   const [loginPin, setLoginPin] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // Sesi ronda dari server
+  // Sesi ronda & kuota pos dari server
   const [sesi, setSesi] = useState({
     dalam_jam_ronda: false,
     sudah_checkin: false,
     sudah_checkout: false,
+    sudah_izin: false,
+    info_izin: '',
     jumlah_patroli: 0,
-    last_action_ms: null
+    last_action_ms: null,
+    kuota_pos: {
+      total_hadir: 0,
+      kuota_keliling: 0,
+      kuota_jaga_pos: 0,
+      terisi_keliling: 0,
+      terisi_jaga_pos: 0
+    }
   });
   const [nowMs, setNowMs] = useState(Date.now());
 
   // Form laporan
   const [jenisAbsen, setJenisAbsen] = useState('Check-in');
   const [posisiPatroli, setPosisiPatroli] = useState('Keliling');
+  const [alasanIzin, setAlasanIzin] = useState('Sakit');
   const [cuaca, setCuaca] = useState('Cerah');
   const [keadaan, setKeadaan] = useState('Aman');
   const [catatan, setCatatan] = useState('');
@@ -88,12 +99,12 @@ export default function App() {
 
   // Atur pilihan tombol aktif otomatis sesuai state machine
   useEffect(() => {
-    if (!sesi.sudah_checkin) {
-      setJenisAbsen('Check-in');
+    if (!sesi.sudah_checkin && !sesi.sudah_izin) {
+      if (jenisAbsen !== 'Izin') setJenisAbsen('Check-in');
     } else if (sesi.sudah_checkin && !sesi.sudah_checkout) {
-      if (jenisAbsen === 'Check-in') setJenisAbsen('Patroli');
+      if (jenisAbsen === 'Check-in' || jenisAbsen === 'Izin') setJenisAbsen('Patroli');
     }
-  }, [sesi.sudah_checkin, sesi.sudah_checkout]);
+  }, [sesi.sudah_checkin, sesi.sudah_checkout, sesi.sudah_izin]);
 
   async function kirimKeServer(payload) {
     const res = await fetch(API_URL, {
@@ -263,10 +274,17 @@ export default function App() {
     });
     const gpsText = gps.lat ? `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}` : 'GPS tidak tersedia';
 
+    const labelJenis =
+      jenisAbsen === 'Patroli'
+        ? `Patroli (${posisiPatroli})`
+        : jenisAbsen === 'Izin'
+          ? `Izin (${alasanIzin})`
+          : jenisAbsen;
+
     const padX = Math.round(w * 0.025);
     let y = h - boxH + fontSize + 10;
-    const labelJenis = jenisAbsen === 'Patroli' ? `Patroli (${posisiPatroli})` : jenisAbsen;
-	ctx.fillText(`${user.pos} | ${labelJenis} | ${waktuStr}`, padX, y);
+    ctx.fillText(`${user.pos} | ${labelJenis} | ${waktuStr}`, padX, y);
+    y += fontSize + 8;
     ctx.font = `${Math.round(fontSize * 0.9)}px sans-serif`;
     ctx.fillText(`GPS: ${gpsText} | Cuaca: ${cuaca} | Keadaan: ${keadaan}`, padX, y);
     y += fontSize + 6;
@@ -280,9 +298,16 @@ export default function App() {
     e.preventDefault();
     setFeedback(null);
 
-    if (!photoBase64) {
+    if (jenisAbsen !== 'Izin' && !photoBase64) {
       setFeedback({ type: 'err', text: 'Ambil foto situasi terlebih dahulu.' });
       return;
+    }
+
+    let formattedCatatan = catatan.trim() || '-';
+    if (jenisAbsen === 'Patroli') {
+      formattedCatatan = `[${posisiPatroli}] ${catatan.trim() || 'Situasi kondusif'}`;
+    } else if (jenisAbsen === 'Izin') {
+      formattedCatatan = `[${alasanIzin}] ${catatan.trim() || 'Berhalangan hadir'}`;
     }
 
     const payload = {
@@ -290,17 +315,14 @@ export default function App() {
       tim: user.pos,
       jenis_absen: jenisAbsen,
       nama_petugas: user.nama,
-      latitude: gps.lat,
-      longitude: gps.lng,
-      cuaca,
-      keadaan,
-      catatan:
-		jenisAbsen === 'Patroli'
-		  ? `[${posisiPatroli}] ${catatan.trim() || 'Situasi kondusif'}`
-		  : catatan.trim() || '-',
-      tipe_media: 'Foto',
-      mime_type: 'image/jpeg',
-      file_base64: photoBase64
+      latitude: jenisAbsen === 'Izin' ? '' : gps.lat,
+      longitude: jenisAbsen === 'Izin' ? '' : gps.lng,
+      cuaca: jenisAbsen === 'Izin' ? '-' : cuaca,
+      keadaan: jenisAbsen === 'Izin' ? 'Izin' : keadaan,
+      catatan: formattedCatatan,
+      tipe_media: photoBase64 ? 'Foto' : '-',
+      mime_type: photoBase64 ? 'image/jpeg' : '',
+      file_base64: photoBase64 || ''
     };
 
     setSubmitting(true);
@@ -309,7 +331,10 @@ export default function App() {
       if (result.status === 'success') {
         setFeedback({
           type: 'ok',
-          text: `Terkirim! ID: ${result.id_laporan} | Jarak: ${result.jarak_m ?? '-'} m (${result.status_radius})`
+          text:
+            jenisAbsen === 'Izin'
+              ? `Laporan Izin (${alasanIzin}) tercatat! ID: ${result.id_laporan}`
+              : `Terkirim! ID: ${result.id_laporan} | Jarak: ${result.jarak_m ?? '-'} m (${result.status_radius})`
         });
         if (result.sesi) setSesi(result.sesi);
         setPhotoBase64('');
@@ -359,38 +384,52 @@ export default function App() {
   }
 
   // Hitung status tombol (State Machine)
-  const canCheckIn = sesi.dalam_jam_ronda && !sesi.sudah_checkin && !sesi.sudah_checkout;
+  const belumAbsen = !sesi.sudah_checkin && !sesi.sudah_checkout && !sesi.sudah_izin;
+  const canCheckIn = sesi.dalam_jam_ronda && belumAbsen;
+  const canIzin = belumAbsen;
   const canPatroli = sesi.sudah_checkin && !sesi.sudah_checkout;
   const canCheckOut = sesi.sudah_checkin && !sesi.sudah_checkout;
+
   const activeButtonDisabled =
     (jenisAbsen === 'Check-in' && !canCheckIn) ||
+    (jenisAbsen === 'Izin' && !canIzin) ||
     (jenisAbsen === 'Patroli' && !canPatroli) ||
     (jenisAbsen === 'Check-out' && !canCheckOut);
 
-  // Hitung timer patroli (30 - 60 menit sejak aksi terakhir)
+  // Hitung timer patroli / jaga pos (30 - 60 menit sejak Check-in, tidak ter-reset)
   let patroliInfo = null;
   if (sesi.sudah_checkin && !sesi.sudah_checkout && sesi.last_action_ms) {
     const elapsedMs = Math.max(0, nowMs - sesi.last_action_ms);
     const min30Ms = 30 * 60 * 1000;
     const max60Ms = 60 * 60 * 1000;
+    const modeLabel =
+      posisiPatroli === 'Keliling' ? 'Patroli Keliling Aktif' : 'Jaga Pos Aktif';
 
     if (elapsedMs < min30Ms) {
       patroliInfo = {
-        cls: 'badge-warn',
-        text: `Jeda patroli: tunggu ${formatDuration(min30Ms - elapsedMs)} lagi (target 30 mnt)`
+        cls: 'badge-ok',
+        text: `${modeLabel} • Berjalan: ${formatDuration(elapsedMs)} (rotasi 30 mnt: ${formatDuration(min30Ms - elapsedMs)} lagi)`
       };
     } else if (elapsedMs <= max60Ms) {
       patroliInfo = {
-        cls: 'badge-ok',
-        text: `Waktunya Patroli! Sisa batas 60 mnt: ${formatDuration(max60Ms - elapsedMs)}`
+        cls: 'badge-warn',
+        text: `${modeLabel} • Sudah ${formatDuration(elapsedMs)} (sisa batas 60 mnt: ${formatDuration(max60Ms - elapsedMs)})`
       };
     } else {
       patroliInfo = {
         cls: 'badge-err',
-        text: `Waktu patroli sudah lewat (+${formatDuration(elapsedMs - max60Ms)}) — segera keliling!`
+        text: `${modeLabel} • Sudah lewat 60 mnt (+${formatDuration(elapsedMs - max60Ms)}) — waktunya rotasi!`
       };
     }
   }
+
+  const kuota = sesi.kuota_pos || {
+    total_hadir: 0,
+    kuota_keliling: 0,
+    kuota_jaga_pos: 0,
+    terisi_keliling: 0,
+    terisi_jaga_pos: 0
+  };
 
   // ================= HALAMAN LOGIN =================
   if (!user) {
@@ -491,22 +530,31 @@ export default function App() {
         </div>
       )}
 
-      {/* Ringkasan Status & Countdown Patroli */}
+      {/* Ringkasan Status, Kuota 50:50 & Timer */}
       <div className="card">
         <div style={{ fontSize: '0.88rem' }}>
           Status Sesi:{' '}
-          {sesi.sudah_checkout ? (
+          {sesi.sudah_izin ? (
+            <span className="badge-warn">Tercatat Izin: {sesi.info_izin}</span>
+          ) : sesi.sudah_checkout ? (
             <span className="badge-ok">Selesai Ronda (Sudah Check-out)</span>
           ) : sesi.sudah_checkin ? (
-            <span className="badge-ok">Sedang Bertugas • Patroli: {sesi.jumlah_patroli}x</span>
+            <span className="badge-ok">Sedang Bertugas • Foto Patroli: {sesi.jumlah_patroli}x</span>
           ) : sesi.dalam_jam_ronda ? (
-            <span className="badge-warn">Belum Check-in (Tombol Check-in Aktif)</span>
+            <span className="badge-warn">Belum Check-in (Tombol Check-in & Izin Aktif)</span>
           ) : (
             <span className="badge-err">Di luar jam ronda (aktif 22:45 – 04:30)</span>
           )}
         </div>
+
+        <div style={{ fontSize: '0.82rem', marginTop: 8, opacity: 0.9 }}>
+          Hadir {user.pos}: <strong>{kuota.total_hadir}</strong> org • Kuota:{' '}
+          <strong>Keliling ({kuota.terisi_keliling}/{kuota.kuota_keliling})</strong> |{' '}
+          <strong>Jaga Pos ({kuota.terisi_jaga_pos}/{kuota.kuota_jaga_pos})</strong>
+        </div>
+
         {patroliInfo && (
-          <div className="status-box">
+          <div className="status-box" style={{ marginTop: 8 }}>
             <span className={patroliInfo.cls}>{patroliInfo.text}</span>
           </div>
         )}
@@ -543,82 +591,126 @@ export default function App() {
             >
               Check-out
             </button>
+            <button
+              type="button"
+              disabled={!canIzin}
+              className={`btn-chip ${jenisAbsen === 'Izin' ? 'active' : ''}`}
+              style={{ opacity: canIzin ? 1 : 0.4 }}
+              onClick={() => setJenisAbsen('Izin')}
+            >
+              Izin
+            </button>
           </div>
-		  {/* 👇 TEMPEL DI SINI (masih di dalam <div className="card"> yang sama) */}
+
           {jenisAbsen === 'Patroli' && (
             <>
-              <label>Posisi Patroli</label>
+              <label style={{ marginTop: 12 }}>Posisi Patroli</label>
               <div className="row">
-                {['Keliling', 'Jaga Pos'].map((posMode) => (
+                <button
+                  type="button"
+                  className={`btn-chip ${posisiPatroli === 'Keliling' ? 'active' : ''}`}
+                  onClick={() => setPosisiPatroli('Keliling')}
+                >
+                  🚶 Keliling ({kuota.terisi_keliling}/{kuota.kuota_keliling})
+                </button>
+                <button
+                  type="button"
+                  className={`btn-chip ${posisiPatroli === 'Jaga Pos' ? 'active' : ''}`}
+                  onClick={() => setPosisiPatroli('Jaga Pos')}
+                >
+                  🏠 Jaga Pos ({kuota.terisi_jaga_pos}/{kuota.kuota_jaga_pos})
+                </button>
+              </div>
+            </>
+          )}
+
+          {jenisAbsen === 'Izin' && (
+            <>
+              <label style={{ marginTop: 12 }}>Alasan Tidak Hadir</label>
+              <div className="row">
+                {ALASAN_IZIN_LIST.map((alasan) => (
                   <button
-                    key={posMode}
+                    key={alasan}
                     type="button"
-                    className={`btn-chip ${posisiPatroli === posMode ? 'active' : ''}`}
-                    onClick={() => setPosisiPatroli(posMode)}
+                    className={`btn-chip ${alasanIzin === alasan ? 'active' : ''}`}
+                    onClick={() => setAlasanIzin(alasan)}
                   >
-                    {posMode === 'Keliling' ? '🚶 Keliling' : '🏠 Jaga Pos'}
+                    {alasan}
                   </button>
                 ))}
               </div>
             </>
           )}
         </div>
+
+        {jenisAbsen !== 'Izin' && (
+          <div className="card">
+            <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
+              <strong style={{ flex: 1, fontSize: '0.92rem' }}>📍 Lokasi GPS</strong>
+              <button type="button" className="btn btn-secondary" onClick={ambilGPS}>
+                Refresh GPS
+              </button>
+            </div>
+            <div className="status-box">
+              {gps.lat ? (
+                <span className="badge-ok">
+                  {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} (±{gps.acc} m)
+                </span>
+              ) : (
+                <span className="badge-warn">{gps.status}</span>
+              )}
+            </div>
+
+            <label>Cuaca ({cuacaStatus})</label>
+            <div className="row">
+              {CUACA_LIST.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`btn-chip ${cuaca === c ? 'active' : ''}`}
+                  onClick={() => setCuaca(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            <label>Keadaan Wilayah</label>
+            <div className="row">
+              {KEADAAN_LIST.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`btn-chip ${keadaan === k ? 'active' : ''}`}
+                  onClick={() => setKeadaan(k)}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="card">
-          <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
-            <strong style={{ flex: 1, fontSize: '0.92rem' }}>📍 Lokasi GPS</strong>
-            <button type="button" className="btn btn-secondary" onClick={ambilGPS}>
-              Refresh GPS
-            </button>
-          </div>
-          <div className="status-box">
-            {gps.lat ? (
-              <span className="badge-ok">
-                {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} (±{gps.acc} m)
-              </span>
-            ) : (
-              <span className="badge-warn">{gps.status}</span>
-            )}
-          </div>
-
-          <label>Cuaca ({cuacaStatus})</label>
-          <div className="row">
-            {CUACA_LIST.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`btn-chip ${cuaca === c ? 'active' : ''}`}
-                onClick={() => setCuaca(c)}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-
-          <label>Keadaan Wilayah</label>
-          <div className="row">
-            {KEADAAN_LIST.map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={`btn-chip ${keadaan === k ? 'active' : ''}`}
-                onClick={() => setKeadaan(k)}
-              >
-                {k}
-              </button>
-            ))}
-          </div>
-
-          <label>Catatan (Opsional)</label>
+          <label>{jenisAbsen === 'Izin' ? 'Keterangan Izin (misal: diganti Pak Budi / demam)' : 'Catatan (Opsional)'}</label>
           <textarea
             rows={2}
-            placeholder="Misal: Lampu jalan gang 2 padam / situasi kondusif"
+            placeholder={
+              jenisAbsen === 'Izin'
+                ? 'Tuliskan alasan singkat atau nama pengganti...'
+                : 'Misal: Lampu jalan gang 2 padam / situasi kondusif'
+            }
             value={catatan}
             onChange={(e) => setCatatan(e.target.value)}
           />
         </div>
 
         <div className="card">
-          <strong style={{ fontSize: '0.92rem' }}>📷 Kamera & Watermark Otomatis</strong>
+          <strong style={{ fontSize: '0.92rem' }}>
+            {jenisAbsen === 'Izin'
+              ? '📷 Foto Bukti (Opsional untuk Izin)'
+              : '📷 Kamera & Watermark Otomatis'}
+          </strong>
           <canvas ref={canvasRef} style={{ display: 'none' }} />
 
           {!cameraActive && !photoBase64 && (
@@ -665,7 +757,9 @@ export default function App() {
             ? 'Mengirim...'
             : activeButtonDisabled
               ? `Tombol ${jenisAbsen} Sedang Terkunci`
-              : `Kirim Laporan ${jenisAbsen}`}
+              : jenisAbsen === 'Izin'
+                ? `Kirim Laporan Izin (${alasanIzin})`
+                : `Kirim Laporan ${jenisAbsen}`}
         </button>
       </form>
     </div>
