@@ -9,11 +9,9 @@ const DEFAULT_API_URL =
   'https://script.google.com/macros/s/AKfycbydFyxTWW_9MWDrMpUs4-ArAxb6AVQJ-IO354ufMOUeZCqxat5lrpHafmV_pZJnC8V0XQ/exec';
 const API_URL = import.meta.env.VITE_API_URL || DEFAULT_API_URL;
 
-// Samakan nama Tim dengan kolom Nama_Tim di tab Master_Tim_Pos
-const TIM_LIST = ['Pos 1', 'Pos 2', 'Pos 3', 'Pos 4'];
-const JENIS_LIST = ['Check-in', 'Patroli', 'Check-out'];
 const CUACA_LIST = ['Cerah', 'Mendung', 'Gerimis', 'Hujan'];
 const KEADAAN_LIST = ['Aman', 'Waspada', 'Ada Kejadian'];
+const SESSION_KEY = 'ronda_rt_user';
 
 function mapWmoToCuaca(code) {
   if (code === 0 || code === 1) return 'Cerah';
@@ -22,9 +20,38 @@ function mapWmoToCuaca(code) {
   return 'Hujan';
 }
 
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export default function App() {
-  const [tim, setTim] = useState(TIM_LIST[0]);
-  const [namaPetugas, setNamaPetugas] = useState('');
+  // Auth state
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loginHp, setLoginHp] = useState('');
+  const [loginPin, setLoginPin] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  // Sesi ronda dari server
+  const [sesi, setSesi] = useState({
+    dalam_jam_ronda: false,
+    sudah_checkin: false,
+    sudah_checkout: false,
+    jumlah_patroli: 0,
+    last_action_ms: null
+  });
+  const [nowMs, setNowMs] = useState(Date.now());
+
+  // Form laporan
   const [jenisAbsen, setJenisAbsen] = useState('Check-in');
   const [cuaca, setCuaca] = useState('Cerah');
   const [keadaan, setKeadaan] = useState('Aman');
@@ -43,11 +70,93 @@ export default function App() {
   const [feedback, setFeedback] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
 
+  // Detak timer setiap 1 detik untuk countdown patroli
   useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Saat user sudah login: ambil status sesi, GPS, dan antrean offline
+  useEffect(() => {
+    if (!user) return;
     refreshPendingCount();
     ambilGPS();
+    cekStatusServer(user);
     return () => stopCamera();
-  }, []);
+  }, [user]);
+
+  // Atur pilihan tombol aktif otomatis sesuai state machine
+  useEffect(() => {
+    if (!sesi.sudah_checkin) {
+      setJenisAbsen('Check-in');
+    } else if (sesi.sudah_checkin && !sesi.sudah_checkout) {
+      if (jenisAbsen === 'Check-in') setJenisAbsen('Patroli');
+    }
+  }, [sesi.sudah_checkin, sesi.sudah_checkout]);
+
+  async function kirimKeServer(payload) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    return JSON.parse(text);
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setFeedback(null);
+    if (!loginHp.trim() || !loginPin.trim()) {
+      setFeedback({ type: 'err', text: 'Nomor HP dan PIN wajib diisi.' });
+      return;
+    }
+
+    setLoggingIn(true);
+    try {
+      const result = await kirimKeServer({
+        action: 'login',
+        no_hp: loginHp.trim(),
+        pin: loginPin.trim()
+      });
+      if (result.status === 'success') {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(result.user));
+        setUser(result.user);
+        if (result.sesi) setSesi(result.sesi);
+        setFeedback(null);
+      } else {
+        setFeedback({ type: 'err', text: result.message || 'Login gagal.' });
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Gagal terhubung ke server. Periksa koneksi internet.' });
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  function handleLogout() {
+    stopCamera();
+    localStorage.removeItem(SESSION_KEY);
+    setUser(null);
+    setPhotoBase64('');
+    setFeedback(null);
+    setLoginPin('');
+  }
+
+  async function cekStatusServer(currentUser) {
+    try {
+      const result = await kirimKeServer({
+        action: 'status',
+        tim: currentUser.pos,
+        nama_petugas: currentUser.nama
+      });
+      if (result.status === 'success' && result.sesi) {
+        setSesi(result.sesi);
+      }
+    } catch {
+      // Abaikan jika sedang offline
+    }
+  }
 
   async function refreshPendingCount() {
     try {
@@ -127,7 +236,7 @@ export default function App() {
   function ambilFotoDenganWatermark() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas) return;
+    if (!video || !canvas || !user) return;
 
     const maxW = 1280;
     const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
@@ -139,7 +248,6 @@ export default function App() {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, w, h);
 
-    // Strip watermark transparan di bagian bawah
     const boxH = Math.max(92, Math.round(h * 0.16));
     ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
     ctx.fillRect(0, h - boxH, w, boxH);
@@ -156,48 +264,31 @@ export default function App() {
 
     const padX = Math.round(w * 0.025);
     let y = h - boxH + fontSize + 10;
-    ctx.fillText(`${tim} | ${jenisAbsen} | ${waktuStr}`, padX, y);
+    ctx.fillText(`${user.pos} | ${jenisAbsen} | ${waktuStr}`, padX, y);
     y += fontSize + 8;
     ctx.font = `${Math.round(fontSize * 0.9)}px sans-serif`;
     ctx.fillText(`GPS: ${gpsText} | Cuaca: ${cuaca} | Keadaan: ${keadaan}`, padX, y);
-    if (namaPetugas.trim()) {
-      y += fontSize + 6;
-      ctx.fillText(`Petugas: ${namaPetugas.trim()}`, padX, y);
-    }
+    y += fontSize + 6;
+    ctx.fillText(`Petugas: ${user.nama} (${user.no_hp})`, padX, y);
 
-    const compressed = canvas.toDataURL('image/jpeg', 0.78);
-    setPhotoBase64(compressed);
+    setPhotoBase64(canvas.toDataURL('image/jpeg', 0.78));
     stopCamera();
-  }
-
-  async function kirimKeServer(payload) {
-    // Menggunakan text/plain agar terhindar dari preflight CORS di Apps Script
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-    const text = await res.text();
-    return JSON.parse(text);
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setFeedback(null);
 
-    if (!namaPetugas.trim()) {
-      setFeedback({ type: 'err', text: 'Nama petugas wajib diisi.' });
-      return;
-    }
     if (!photoBase64) {
       setFeedback({ type: 'err', text: 'Ambil foto situasi terlebih dahulu.' });
       return;
     }
 
     const payload = {
-      tim,
+      action: 'report',
+      tim: user.pos,
       jenis_absen: jenisAbsen,
-      nama_petugas: namaPetugas.trim(),
+      nama_petugas: user.nama,
       latitude: gps.lat,
       longitude: gps.lng,
       cuaca,
@@ -216,17 +307,18 @@ export default function App() {
           type: 'ok',
           text: `Terkirim! ID: ${result.id_laporan} | Jarak: ${result.jarak_m ?? '-'} m (${result.status_radius})`
         });
+        if (result.sesi) setSesi(result.sesi);
         setPhotoBase64('');
         setCatatan('');
       } else {
         throw new Error(result.message || 'Gagal menyimpan laporan');
       }
-    } catch {
+    } catch (err) {
       await savePendingReport(payload);
       await refreshPendingCount();
       setFeedback({
         type: 'err',
-        text: 'Sinyal lemah/offline. Laporan disimpan ke antrean lokal — klik "Kirim Ulang" saat sinyal normal.'
+        text: err.message || 'Sinyal lemah/offline. Laporan disimpan ke antrean lokal.'
       });
       setPhotoBase64('');
     } finally {
@@ -244,6 +336,7 @@ export default function App() {
         const res = await kirimKeServer(item.payload);
         if (res.status === 'success') {
           await deletePendingReport(item.localId);
+          if (res.sesi) setSesi(res.sesi);
           berhasil++;
         }
       } catch {
@@ -261,11 +354,113 @@ export default function App() {
     });
   }
 
+  // Hitung status tombol (State Machine)
+  const canCheckIn = sesi.dalam_jam_ronda && !sesi.sudah_checkin && !sesi.sudah_checkout;
+  const canPatroli = sesi.sudah_checkin && !sesi.sudah_checkout;
+  const canCheckOut = sesi.sudah_checkin && !sesi.sudah_checkout;
+  const activeButtonDisabled =
+    (jenisAbsen === 'Check-in' && !canCheckIn) ||
+    (jenisAbsen === 'Patroli' && !canPatroli) ||
+    (jenisAbsen === 'Check-out' && !canCheckOut);
+
+  // Hitung timer patroli (30 - 60 menit sejak aksi terakhir)
+  let patroliInfo = null;
+  if (sesi.sudah_checkin && !sesi.sudah_checkout && sesi.last_action_ms) {
+    const elapsedMs = Math.max(0, nowMs - sesi.last_action_ms);
+    const min30Ms = 30 * 60 * 1000;
+    const max60Ms = 60 * 60 * 1000;
+
+    if (elapsedMs < min30Ms) {
+      patroliInfo = {
+        cls: 'badge-warn',
+        text: `Jeda patroli: tunggu ${formatDuration(min30Ms - elapsedMs)} lagi (target 30 mnt)`
+      };
+    } else if (elapsedMs <= max60Ms) {
+      patroliInfo = {
+        cls: 'badge-ok',
+        text: `Waktunya Patroli! Sisa batas 60 mnt: ${formatDuration(max60Ms - elapsedMs)}`
+      };
+    } else {
+      patroliInfo = {
+        cls: 'badge-err',
+        text: `Waktu patroli sudah lewat (+${formatDuration(elapsedMs - max60Ms)}) — segera keliling!`
+      };
+    }
+  }
+
+  // ================= HALAMAN LOGIN =================
+  if (!user) {
+    return (
+      <div className="container">
+        <div className="header">
+          <h1>🛡️ Ronda RT Digital</h1>
+          <p>Masuk menggunakan No. HP & PIN</p>
+        </div>
+
+        {feedback && (
+          <div className={`msg ${feedback.type === 'ok' ? 'msg-ok' : 'msg-err'}`}>
+            {feedback.text}
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} className="card">
+          <label>Nomor HP</label>
+          <input
+            type="tel"
+            placeholder="Contoh: 081234567890"
+            value={loginHp}
+            onChange={(e) => setLoginHp(e.target.value)}
+            autoComplete="tel"
+          />
+
+          <label>PIN (standar: 1234)</label>
+          <input
+            type="password"
+            inputMode="numeric"
+            placeholder="Masukkan PIN"
+            value={loginPin}
+            onChange={(e) => setLoginPin(e.target.value)}
+          />
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%', marginTop: 14, padding: 13 }}
+            disabled={loggingIn}
+          >
+            {loggingIn ? 'Memeriksa...' : 'Masuk'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  // ================= HALAMAN UTAMA PETUGAS =================
   return (
     <div className="container">
       <div className="header">
         <h1>🛡️ Ronda RT Digital</h1>
-        <p>Check-in, Patroli & Dokumentasi Real-Time</p>
+        <p>
+          <strong>{user.nama}</strong> • {user.pos} ({user.role})
+        </p>
+        <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ flex: 'none', padding: '6px 12px', fontSize: '0.78rem' }}
+            onClick={() => cekStatusServer(user)}
+          >
+            Refresh Status
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ flex: 'none', padding: '6px 12px', fontSize: '0.78rem' }}
+            onClick={handleLogout}
+          >
+            Keluar
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -292,36 +487,59 @@ export default function App() {
         </div>
       )}
 
+      {/* Ringkasan Status & Countdown Patroli */}
+      <div className="card">
+        <div style={{ fontSize: '0.88rem' }}>
+          Status Sesi:{' '}
+          {sesi.sudah_checkout ? (
+            <span className="badge-ok">Selesai Ronda (Sudah Check-out)</span>
+          ) : sesi.sudah_checkin ? (
+            <span className="badge-ok">Sedang Bertugas • Patroli: {sesi.jumlah_patroli}x</span>
+          ) : sesi.dalam_jam_ronda ? (
+            <span className="badge-warn">Belum Check-in (Tombol Check-in Aktif)</span>
+          ) : (
+            <span className="badge-err">Di luar jam ronda (aktif 22:45 – 04:30)</span>
+          )}
+        </div>
+        {patroliInfo && (
+          <div className="status-box">
+            <span className={patroliInfo.cls}>{patroliInfo.text}</span>
+          </div>
+        )}
+      </div>
+
       <form onSubmit={handleSubmit}>
         <div className="card">
-          <label>Pos / Tim Ronda</label>
-          <select value={tim} onChange={(e) => setTim(e.target.value)}>
-            {TIM_LIST.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-
           <label>Jenis Laporan</label>
           <div className="row">
-            {JENIS_LIST.map((j) => (
-              <button
-                key={j}
-                type="button"
-                className={`btn-chip ${jenisAbsen === j ? 'active' : ''}`}
-                onClick={() => setJenisAbsen(j)}
-              >
-                {j}
-              </button>
-            ))}
+            <button
+              type="button"
+              disabled={!canCheckIn}
+              className={`btn-chip ${jenisAbsen === 'Check-in' ? 'active' : ''}`}
+              style={{ opacity: canCheckIn ? 1 : 0.4 }}
+              onClick={() => setJenisAbsen('Check-in')}
+            >
+              Check-in
+            </button>
+            <button
+              type="button"
+              disabled={!canPatroli}
+              className={`btn-chip ${jenisAbsen === 'Patroli' ? 'active' : ''}`}
+              style={{ opacity: canPatroli ? 1 : 0.4 }}
+              onClick={() => setJenisAbsen('Patroli')}
+            >
+              Patroli
+            </button>
+            <button
+              type="button"
+              disabled={!canCheckOut}
+              className={`btn-chip ${jenisAbsen === 'Check-out' ? 'active' : ''}`}
+              style={{ opacity: canCheckOut ? 1 : 0.4 }}
+              onClick={() => setJenisAbsen('Check-out')}
+            >
+              Check-out
+            </button>
           </div>
-
-          <label>Nama Petugas</label>
-          <input
-            type="text"
-            placeholder="Contoh: Budi Santoso"
-            value={namaPetugas}
-            onChange={(e) => setNamaPetugas(e.target.value)}
-          />
         </div>
 
         <div className="card">
@@ -416,8 +634,17 @@ export default function App() {
           )}
         </div>
 
-        <button type="submit" className="btn btn-success" style={{ width: '100%', padding: 14 }} disabled={submitting}>
-          {submitting ? 'Mengirim...' : 'Kirim Laporan Ronda'}
+        <button
+          type="submit"
+          className="btn btn-success"
+          style={{ width: '100%', padding: 14, opacity: activeButtonDisabled ? 0.5 : 1 }}
+          disabled={submitting || activeButtonDisabled}
+        >
+          {submitting
+            ? 'Mengirim...'
+            : activeButtonDisabled
+              ? `Tombol ${jenisAbsen} Sedang Terkunci`
+              : `Kirim Laporan ${jenisAbsen}`}
         </button>
       </form>
     </div>
