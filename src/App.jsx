@@ -29,7 +29,7 @@ function formatDuration(ms) {
 }
 
 export default function App() {
-  // Auth state
+  // Auth state cccc
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem(SESSION_KEY);
