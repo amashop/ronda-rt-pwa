@@ -81,6 +81,33 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
+  // State Dashboard Admin
+  const [viewMode, setViewMode] = useState('petugas'); // 'petugas' | 'admin'
+  const [adminDate, setAdminDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [adminData, setAdminData] = useState(null);
+  const [loadingAdmin, setLoadingAdmin] = useState(false);
+  const [adminTab, setAdminTab] = useState('log'); // 'log' | 'rekap'
+
+  async function loadAdminDashboard(tgl = adminDate) {
+    if (!user) return;
+    setLoadingAdmin(true);
+    try {
+      const res = await kirimKeServer({
+        action: 'admin_dashboard',
+        no_hp: user.no_hp,
+        tanggal: tgl
+      });
+      if (res.status === 'success') {
+        setAdminData(res);
+      } else {
+        setFeedback({ type: 'err', text: res.message || 'Gagal memuat Dashboard Admin.' });
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
+    } finally {
+      setLoadingAdmin(false);
+    }
+  }
 
   // Detak timer setiap 1 detik untuk countdown patroli
   useEffect(() => {
@@ -495,6 +522,20 @@ export default function App() {
           >
             Refresh Status
           </button>
+		  {String(user.role || '').toLowerCase() === 'admin' && (
+            <button
+              type="button"
+              className={`btn ${viewMode === 'admin' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ flex: 'none', padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => {
+                const next = viewMode === 'admin' ? 'petugas' : 'admin';
+                setViewMode(next);
+                if (next === 'admin') loadAdminDashboard(adminDate);
+              }}
+            >
+              {viewMode === 'admin' ? 'Form Petugas' : 'Dashboard Admin'}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -559,7 +600,124 @@ export default function App() {
           </div>
         )}
       </div>
+      {viewMode === 'admin' ? (
+        <div>
+          <div className="card">
+            <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
+              <strong style={{ flex: 1 }}>Filter Tanggal Log</strong>
+              <input
+                type="date"
+                value={adminDate}
+                onChange={(e) => {
+                  setAdminDate(e.target.value);
+                  loadAdminDashboard(e.target.value);
+                }}
+                style={{ width: 'auto' }}
+              />
+            </div>
 
+            {adminData && (
+              <div className="row" style={{ marginTop: 12, textAlign: 'center' }}>
+                <div className="status-box" style={{ flex: 1 }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkin}</div>
+                  <div style={{ fontSize: '0.75rem' }}>Check-in</div>
+                </div>
+                <div className="status-box" style={{ flex: 1 }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.patroli}</div>
+                  <div style={{ fontSize: '0.75rem' }}>Patroli</div>
+                </div>
+                <div className="status-box" style={{ flex: 1 }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.izin}</div>
+                  <div style={{ fontSize: '0.75rem' }}>Izin</div>
+                </div>
+                <div className="status-box" style={{ flex: 1 }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkout}</div>
+                  <div style={{ fontSize: '0.75rem' }}>Check-out</div>
+                </div>
+              </div>
+            )}
+
+            <div className="row" style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className={`btn-chip ${adminTab === 'log' ? 'active' : ''}`}
+                onClick={() => setAdminTab('log')}
+              >
+                Log Harian
+              </button>
+              <button
+                type="button"
+                className={`btn-chip ${adminTab === 'rekap' ? 'active' : ''}`}
+                onClick={() => setAdminTab('rekap')}
+              >
+                Rekap & Denda
+              </button>
+            </div>
+          </div>
+
+          {loadingAdmin && <div className="card">Memuat data...</div>}
+
+          {!loadingAdmin && adminData && adminTab === 'log' && (
+            <div className="card">
+              <strong>Log Tanggal {adminData.tanggal} ({adminData.logs.length})</strong>
+              {adminData.logs.length === 0 ? (
+                <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>Belum ada laporan pada tanggal ini.</p>
+              ) : (
+                adminData.logs.map((row) => (
+                  <div
+                    key={row.id}
+                    className="status-box"
+                    style={{ marginTop: 8, textAlign: 'left', fontSize: '0.82rem' }}
+                  >
+                    <div>
+                      <strong>{row.nama}</strong> • {row.pos} ({row.jenis})
+                    </div>
+                    <div style={{ opacity: 0.85 }}>
+                      Jam {row.waktu} • Jarak: {row.jarak} m ({row.status_radius}) • {row.keadaan}
+                    </div>
+                    <div style={{ opacity: 0.9 }}>Catatan: {row.catatan}</div>
+                    {row.file_url && row.file_url !== '-' && (
+                      <a
+                        href={row.file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: '#38bdf8', fontWeight: 'bold' }}
+                      >
+                        Lihat Foto di Drive
+                      </a>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {!loadingAdmin && adminData && adminTab === 'rekap' && (
+            <div className="card">
+              <strong>
+                Rekap Mingguan • Total Denda: Rp {adminData.total_denda.toLocaleString('id-ID')}
+              </strong>
+              {adminData.rekap_mingguan.map((item, idx) => (
+                <div
+                  key={`${item.nama}-${idx}`}
+                  className="status-box"
+                  style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}
+                >
+                  <div>
+                    <strong>{item.nama}</strong> ({item.pos})
+                    <div style={{ opacity: 0.8 }}>
+                      Hadir: {item.hadir} | Izin: {item.izin} | Patroli: {item.patroli}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 'bold', color: item.denda > 0 ? '#f87171' : '#4ade80' }}>
+                    {item.denda > 0 ? `Rp ${item.denda.toLocaleString('id-ID')}` : 'Rp 0'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
       <form onSubmit={handleSubmit}>
         <div className="card">
           <label>Jenis Laporan</label>
@@ -762,6 +920,7 @@ export default function App() {
                 : `Kirim Laporan ${jenisAbsen}`}
         </button>
       </form>
+	  )}
     </div>
   );
 }
