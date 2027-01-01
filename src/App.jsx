@@ -105,7 +105,7 @@ export default function App() {
         setFeedback({ type: 'err', text: res.message || 'Gagal memuat Dashboard Admin.' });
       }
     } catch {
-      setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
+      setFeedback({ type: 'err', text: 'Gagal terhubung ke server...' });
     } finally {
       setLoadingAdmin(false);
     }
@@ -213,7 +213,7 @@ export default function App() {
       setGps((prev) => ({ ...prev, status: 'Browser tidak mendukung GPS' }));
       return;
     }
-    setGps((prev) => ({ ...prev, status: 'Mencari koordinat GPS...' }));
+    setGps((prev) => ({ ...prev, status: 'Mencari koordinat GPS....' }));
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
