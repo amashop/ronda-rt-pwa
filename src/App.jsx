@@ -87,7 +87,6 @@ export default function App() {
   const [adminDate, setAdminDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [adminData, setAdminData] = useState(null);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
-  const [adminTab, setAdminTab] = useState('log'); // 'log' | 'rekap'
   const [adminTab, setAdminTab] = useState('petugas'); // 'petugas' | 'log' | 'rekap'
 
   async function loadAdminDashboard(tgl = adminDate) {
