@@ -53,6 +53,7 @@ export default function App() {
 
   // Form laporan
   const [jenisAbsen, setJenisAbsen] = useState('Check-in');
+  const [posisiPatroli, setPosisiPatroli] = useState('Keliling');
   const [cuaca, setCuaca] = useState('Cerah');
   const [keadaan, setKeadaan] = useState('Aman');
   const [catatan, setCatatan] = useState('');
@@ -264,8 +265,8 @@ export default function App() {
 
     const padX = Math.round(w * 0.025);
     let y = h - boxH + fontSize + 10;
-    ctx.fillText(`${user.pos} | ${jenisAbsen} | ${waktuStr}`, padX, y);
-    y += fontSize + 8;
+    const labelJenis = jenisAbsen === 'Patroli' ? `Patroli (${posisiPatroli})` : jenisAbsen;
+	ctx.fillText(`${user.pos} | ${labelJenis} | ${waktuStr}`, padX, y);
     ctx.font = `${Math.round(fontSize * 0.9)}px sans-serif`;
     ctx.fillText(`GPS: ${gpsText} | Cuaca: ${cuaca} | Keadaan: ${keadaan}`, padX, y);
     y += fontSize + 6;
@@ -293,7 +294,10 @@ export default function App() {
       longitude: gps.lng,
       cuaca,
       keadaan,
-      catatan: catatan.trim() || '-',
+      catatan:
+		jenisAbsen === 'Patroli'
+		  ? `[${posisiPatroli}] ${catatan.trim() || 'Situasi kondusif'}`
+		  : catatan.trim() || '-',
       tipe_media: 'Foto',
       mime_type: 'image/jpeg',
       file_base64: photoBase64
@@ -540,6 +544,25 @@ export default function App() {
               Check-out
             </button>
           </div>
+		  {/* 👇 TEMPEL DI SINI (masih di dalam <div className="card"> yang sama) */}
+          {jenisAbsen === 'Patroli' && (
+            <>
+              <label>Posisi Patroli</label>
+              <div className="row">
+                {['Keliling', 'Jaga Pos'].map((posMode) => (
+                  <button
+                    key={posMode}
+                    type="button"
+                    className={`btn-chip ${posisiPatroli === posMode ? 'active' : ''}`}
+                    onClick={() => setPosisiPatroli(posMode)}
+                  >
+                    {posMode === 'Keliling' ? '🚶 Keliling' : '🏠 Jaga Pos'}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         </div>
 
         <div className="card">
