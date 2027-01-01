@@ -563,8 +563,6 @@ export default function App() {
             </>
           )}
         </div>
-     
-
         <div className="card">
           <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
             <strong style={{ flex: 1, fontSize: '0.92rem' }}>📍 Lokasi GPS</strong>
