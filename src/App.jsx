@@ -29,7 +29,7 @@ function formatDuration(ms) {
 }
 
 export default function App() {
-  // Auth state cccc
+  // Auth state
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem(SESSION_KEY);
@@ -82,6 +82,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
+
   // State Dashboard Admin
   const [viewMode, setViewMode] = useState('petugas'); // 'petugas' | 'admin'
   const [adminDate, setAdminDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -104,7 +105,7 @@ export default function App() {
         setFeedback({ type: 'err', text: res.message || 'Gagal memuat Dashboard Admin.' });
       }
     } catch {
-      setFeedback({ type: 'err', text: 'Gagal terhubung ke server...' });
+      setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
     } finally {
       setLoadingAdmin(false);
     }
@@ -181,6 +182,8 @@ export default function App() {
     setPhotoBase64('');
     setFeedback(null);
     setLoginPin('');
+    setViewMode('petugas');
+    setAdminData(null);
   }
 
   async function cekStatusServer(currentUser) {
@@ -212,7 +215,7 @@ export default function App() {
       setGps((prev) => ({ ...prev, status: 'Browser tidak mendukung GPS' }));
       return;
     }
-    setGps((prev) => ({ ...prev, status: 'Mencari koordinat GPS....' }));
+    setGps((prev) => ({ ...prev, status: 'Mencari koordinat GPS...' }));
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
@@ -513,7 +516,7 @@ export default function App() {
     );
   }
 
-  // ================= HALAMAN UTAMA PETUGAS =================
+  // ================= HALAMAN UTAMA PETUGAS & ADMIN =================
   return (
     <div className="container">
       <div className="header">
@@ -530,7 +533,7 @@ export default function App() {
           >
             Refresh Status
           </button>
-		  {String(user.role || '').toLowerCase() === 'admin' && (
+          {String(user.role || '').toLowerCase() === 'admin' && (
             <button
               type="button"
               className={`btn ${viewMode === 'admin' ? 'btn-primary' : 'btn-secondary'}`}
@@ -608,13 +611,9 @@ export default function App() {
           </div>
         )}
       </div>
+
       {viewMode === 'admin' ? (
         <div>
-		)}
-
-          {!loadingAdmin && adminData && adminTab === 'log' && (
-            <div className="card">
-              <strong>Log Tanggal {adminData?.tanggal || adminDate} ({adminData?.logs?.length || 0})</strong>
           <div className="card">
             <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
               <strong style={{ flex: 1 }}>Filter Tanggal Log</strong>
@@ -629,29 +628,29 @@ export default function App() {
               />
             </div>
 
-            {adminData && (
+            {adminData?.summary && (
               <div className="row" style={{ marginTop: 12, textAlign: 'center' }}>
                 <div className="status-box" style={{ flex: 1 }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkin}</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkin || 0}</div>
                   <div style={{ fontSize: '0.75rem' }}>Check-in</div>
                 </div>
                 <div className="status-box" style={{ flex: 1 }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.patroli}</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.patroli || 0}</div>
                   <div style={{ fontSize: '0.75rem' }}>Patroli</div>
                 </div>
                 <div className="status-box" style={{ flex: 1 }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.izin}</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.izin || 0}</div>
                   <div style={{ fontSize: '0.75rem' }}>Izin</div>
                 </div>
                 <div className="status-box" style={{ flex: 1 }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkout}</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{adminData.summary.checkout || 0}</div>
                   <div style={{ fontSize: '0.75rem' }}>Check-out</div>
                 </div>
               </div>
             )}
 
             <div className="row" style={{ marginTop: 12 }}>
-			  <button
+              <button
                 type="button"
                 className={`btn-chip ${adminTab === 'petugas' ? 'active' : ''}`}
                 onClick={() => setAdminTab('petugas')}
@@ -677,13 +676,12 @@ export default function App() {
 
           {loadingAdmin && <div className="card">Memuat data...</div>}
 
-          
-		  {!loadingAdmin && adminData && adminTab === 'petugas' && (
+          {!loadingAdmin && adminData && adminTab === 'petugas' && (
             <div className="card">
               <strong>
-                Aktivitas Petugas ({adminData.petugas_harian?.length || 0} orang)
+                Aktivitas Petugas ({adminData?.petugas_harian?.length || 0} orang)
               </strong>
-              {!adminData.petugas_harian?.length ? (
+              {!adminData?.petugas_harian?.length ? (
                 <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>
                   Belum ada petugas yang absen pada tanggal ini.
                 </p>
@@ -696,15 +694,7 @@ export default function App() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <strong>{p.nama}</strong>
-                      <span
-                        className={
-                          p.status === 'Izin'
-                            ? 'badge-warn'
-                            : p.status === 'Selesai'
-                              ? 'badge-ok'
-                              : 'badge-ok'
-                        }
-                      >
+                      <span className={p.status === 'Izin' ? 'badge-warn' : 'badge-ok'}>
                         {p.pos} • {p.status}
                       </span>
                     </div>
@@ -721,17 +711,23 @@ export default function App() {
                       </div>
                     )}
                     <div style={{ marginTop: 4, fontSize: '0.76rem', opacity: 0.75 }}>
-                      Alur: {p.aktivitas.join(' → ')}
+                      Alur: {(p.aktivitas || []).join(' → ')}
                     </div>
                   </div>
                 ))
               )}
             </div>
           )}
+
+          {!loadingAdmin && adminData && adminTab === 'log' && (
             <div className="card">
-              <strong>Log Tanggal {adminData?.tanggal || adminDate} ({adminData?.logs?.length || 0})</strong>
-              {adminData.logs.length === 0 ? (
-                <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>Belum ada laporan pada tanggal ini.</p>
+              <strong>
+                Log Tanggal {adminData?.tanggal || adminDate} ({adminData?.logs?.length || 0})
+              </strong>
+              {!adminData?.logs?.length ? (
+                <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>
+                  Belum ada laporan pada tanggal ini.
+                </p>
               ) : (
                 adminData.logs.map((row) => (
                   <div
@@ -761,13 +757,13 @@ export default function App() {
               )}
             </div>
           )}
-          
+
           {!loadingAdmin && adminData && adminTab === 'rekap' && (
             <div className="card">
               <strong>
-                Rekap Mingguan • Total Denda: Rp {adminData.total_denda.toLocaleString('id-ID')}
+                Rekap Mingguan • Total Denda: Rp {Number(adminData?.total_denda || 0).toLocaleString('id-ID')}
               </strong>
-              {adminData.rekap_mingguan.map((item, idx) => (
+              {(adminData?.rekap_mingguan || []).map((item, idx) => (
                 <div
                   key={`${item.nama}-${idx}`}
                   className="status-box"
@@ -780,7 +776,7 @@ export default function App() {
                     </div>
                   </div>
                   <div style={{ fontWeight: 'bold', color: item.denda > 0 ? '#f87171' : '#4ade80' }}>
-                    {item.denda > 0 ? `Rp ${item.denda.toLocaleString('id-ID')}` : 'Rp 0'}
+                    {item.denda > 0 ? `Rp ${Number(item.denda).toLocaleString('id-ID')}` : 'Rp 0'}
                   </div>
                 </div>
               ))}
@@ -788,212 +784,216 @@ export default function App() {
           )}
         </div>
       ) : (
-      <form onSubmit={handleSubmit}>
-        <div className="card">
-          <label>Jenis Laporan</label>
-          <div className="row">
-            <button
-              type="button"
-              disabled={!canCheckIn}
-              className={`btn-chip ${jenisAbsen === 'Check-in' ? 'active' : ''}`}
-              style={{ opacity: canCheckIn ? 1 : 0.4 }}
-              onClick={() => setJenisAbsen('Check-in')}
-            >
-              Check-in
-            </button>
-            <button
-              type="button"
-              disabled={!canPatroli}
-              className={`btn-chip ${jenisAbsen === 'Patroli' ? 'active' : ''}`}
-              style={{ opacity: canPatroli ? 1 : 0.4 }}
-              onClick={() => setJenisAbsen('Patroli')}
-            >
-              Patroli
-            </button>
-            <button
-              type="button"
-              disabled={!canCheckOut}
-              className={`btn-chip ${jenisAbsen === 'Check-out' ? 'active' : ''}`}
-              style={{ opacity: canCheckOut ? 1 : 0.4 }}
-              onClick={() => setJenisAbsen('Check-out')}
-            >
-              Check-out
-            </button>
-            <button
-              type="button"
-              disabled={!canIzin}
-              className={`btn-chip ${jenisAbsen === 'Izin' ? 'active' : ''}`}
-              style={{ opacity: canIzin ? 1 : 0.4 }}
-              onClick={() => setJenisAbsen('Izin')}
-            >
-              Izin
-            </button>
+        <form onSubmit={handleSubmit}>
+          <div className="card">
+            <label>Jenis Laporan</label>
+            <div className="row">
+              <button
+                type="button"
+                disabled={!canCheckIn}
+                className={`btn-chip ${jenisAbsen === 'Check-in' ? 'active' : ''}`}
+                style={{ opacity: canCheckIn ? 1 : 0.4 }}
+                onClick={() => setJenisAbsen('Check-in')}
+              >
+                Check-in
+              </button>
+              <button
+                type="button"
+                disabled={!canPatroli}
+                className={`btn-chip ${jenisAbsen === 'Patroli' ? 'active' : ''}`}
+                style={{ opacity: canPatroli ? 1 : 0.4 }}
+                onClick={() => setJenisAbsen('Patroli')}
+              >
+                Patroli
+              </button>
+              <button
+                type="button"
+                disabled={!canCheckOut}
+                className={`btn-chip ${jenisAbsen === 'Check-out' ? 'active' : ''}`}
+                style={{ opacity: canCheckOut ? 1 : 0.4 }}
+                onClick={() => setJenisAbsen('Check-out')}
+              >
+                Check-out
+              </button>
+              <button
+                type="button"
+                disabled={!canIzin}
+                className={`btn-chip ${jenisAbsen === 'Izin' ? 'active' : ''}`}
+                style={{ opacity: canIzin ? 1 : 0.4 }}
+                onClick={() => setJenisAbsen('Izin')}
+              >
+                Izin
+              </button>
+            </div>
+
+            {jenisAbsen === 'Patroli' && (
+              <>
+                <label style={{ marginTop: 12 }}>Posisi Patroli</label>
+                <div className="row">
+                  <button
+                    type="button"
+                    className={`btn-chip ${posisiPatroli === 'Keliling' ? 'active' : ''}`}
+                    onClick={() => setPosisiPatroli('Keliling')}
+                  >
+                    🚶 Keliling ({kuota.terisi_keliling}/{kuota.kuota_keliling})
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-chip ${posisiPatroli === 'Jaga Pos' ? 'active' : ''}`}
+                    onClick={() => setPosisiPatroli('Jaga Pos')}
+                  >
+                    🏠 Jaga Pos ({kuota.terisi_jaga_pos}/{kuota.kuota_jaga_pos})
+                  </button>
+                </div>
+              </>
+            )}
+
+            {jenisAbsen === 'Izin' && (
+              <>
+                <label style={{ marginTop: 12 }}>Alasan Tidak Hadir</label>
+                <div className="row">
+                  {ALASAN_IZIN_LIST.map((alasan) => (
+                    <button
+                      key={alasan}
+                      type="button"
+                      className={`btn-chip ${alasanIzin === alasan ? 'active' : ''}`}
+                      onClick={() => setAlasanIzin(alasan)}
+                    >
+                      {alasan}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
-          {jenisAbsen === 'Patroli' && (
-            <>
-              <label style={{ marginTop: 12 }}>Posisi Patroli</label>
-              <div className="row">
-                <button
-                  type="button"
-                  className={`btn-chip ${posisiPatroli === 'Keliling' ? 'active' : ''}`}
-                  onClick={() => setPosisiPatroli('Keliling')}
-                >
-                  🚶 Keliling ({kuota.terisi_keliling}/{kuota.kuota_keliling})
-                </button>
-                <button
-                  type="button"
-                  className={`btn-chip ${posisiPatroli === 'Jaga Pos' ? 'active' : ''}`}
-                  onClick={() => setPosisiPatroli('Jaga Pos')}
-                >
-                  🏠 Jaga Pos ({kuota.terisi_jaga_pos}/{kuota.kuota_jaga_pos})
+          {jenisAbsen !== 'Izin' && (
+            <div className="card">
+              <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
+                <strong style={{ flex: 1, fontSize: '0.92rem' }}>📍 Lokasi GPS</strong>
+                <button type="button" className="btn btn-secondary" onClick={ambilGPS}>
+                  Refresh GPS
                 </button>
               </div>
-            </>
-          )}
+              <div className="status-box">
+                {gps.lat ? (
+                  <span className="badge-ok">
+                    {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} (±{gps.acc} m)
+                  </span>
+                ) : (
+                  <span className="badge-warn">{gps.status}</span>
+                )}
+              </div>
 
-          {jenisAbsen === 'Izin' && (
-            <>
-              <label style={{ marginTop: 12 }}>Alasan Tidak Hadir</label>
+              <label>Cuaca ({cuacaStatus})</label>
               <div className="row">
-                {ALASAN_IZIN_LIST.map((alasan) => (
+                {CUACA_LIST.map((c) => (
                   <button
-                    key={alasan}
+                    key={c}
                     type="button"
-                    className={`btn-chip ${alasanIzin === alasan ? 'active' : ''}`}
-                    onClick={() => setAlasanIzin(alasan)}
+                    className={`btn-chip ${cuaca === c ? 'active' : ''}`}
+                    onClick={() => setCuaca(c)}
                   >
-                    {alasan}
+                    {c}
                   </button>
                 ))}
               </div>
-            </>
-          )}
-        </div>
 
-        {jenisAbsen !== 'Izin' && (
+              <label>Keadaan Wilayah</label>
+              <div className="row">
+                {KEADAAN_LIST.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`btn-chip ${keadaan === k ? 'active' : ''}`}
+                    onClick={() => setKeadaan(k)}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="card">
-            <div className="row" style={{ marginTop: 0, alignItems: 'center' }}>
-              <strong style={{ flex: 1, fontSize: '0.92rem' }}>📍 Lokasi GPS</strong>
-              <button type="button" className="btn btn-secondary" onClick={ambilGPS}>
-                Refresh GPS
-              </button>
-            </div>
-            <div className="status-box">
-              {gps.lat ? (
-                <span className="badge-ok">
-                  {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)} (±{gps.acc} m)
-                </span>
-              ) : (
-                <span className="badge-warn">{gps.status}</span>
-              )}
-            </div>
-
-            <label>Cuaca ({cuacaStatus})</label>
-            <div className="row">
-              {CUACA_LIST.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`btn-chip ${cuaca === c ? 'active' : ''}`}
-                  onClick={() => setCuaca(c)}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-
-            <label>Keadaan Wilayah</label>
-            <div className="row">
-              {KEADAAN_LIST.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`btn-chip ${keadaan === k ? 'active' : ''}`}
-                  onClick={() => setKeadaan(k)}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
+            <label>
+              {jenisAbsen === 'Izin'
+                ? 'Keterangan Izin (misal: diganti Pak Budi / demam)'
+                : 'Catatan (Opsional)'}
+            </label>
+            <textarea
+              rows={2}
+              placeholder={
+                jenisAbsen === 'Izin'
+                  ? 'Tuliskan alasan singkat atau nama pengganti...'
+                  : 'Misal: Lampu jalan gang 2 padam / situasi kondusif'
+              }
+              value={catatan}
+              onChange={(e) => setCatatan(e.target.value)}
+            />
           </div>
-        )}
 
-        <div className="card">
-          <label>{jenisAbsen === 'Izin' ? 'Keterangan Izin (misal: diganti Pak Budi / demam)' : 'Catatan (Opsional)'}</label>
-          <textarea
-            rows={2}
-            placeholder={
-              jenisAbsen === 'Izin'
-                ? 'Tuliskan alasan singkat atau nama pengganti...'
-                : 'Misal: Lampu jalan gang 2 padam / situasi kondusif'
-            }
-            value={catatan}
-            onChange={(e) => setCatatan(e.target.value)}
-          />
-        </div>
+          <div className="card">
+            <strong style={{ fontSize: '0.92rem' }}>
+              {jenisAbsen === 'Izin'
+                ? '📷 Foto Bukti (Opsional untuk Izin)'
+                : '📷 Kamera & Watermark Otomatis'}
+            </strong>
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
 
-        <div className="card">
-          <strong style={{ fontSize: '0.92rem' }}>
-            {jenisAbsen === 'Izin'
-              ? '📷 Foto Bukti (Opsional untuk Izin)'
-              : '📷 Kamera & Watermark Otomatis'}
-          </strong>
-          <canvas ref={canvasRef} style={{ display: 'none' }} />
-
-          {!cameraActive && !photoBase64 && (
-            <div className="row">
-              <button type="button" className="btn btn-primary" onClick={startCamera}>
-                Buka Kamera
-              </button>
-            </div>
-          )}
-
-          {cameraActive && (
-            <>
-              <video ref={videoRef} autoPlay playsInline muted />
+            {!cameraActive && !photoBase64 && (
               <div className="row">
-                <button type="button" className="btn btn-success" onClick={ambilFotoDenganWatermark}>
-                  Jepret Foto
-                </button>
-                <button type="button" className="btn btn-primary" onClick={toggleCamera}>
-                  🔄 {facingMode === 'environment' ? 'Kamera Depan' : 'Kamera Belakang'}
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={stopCamera}>
-                  Batal
+                <button type="button" className="btn btn-primary" onClick={() => startCamera()}>
+                  Buka Kamera
                 </button>
               </div>
-            </>
-          )}
+            )}
 
-          {photoBase64 && (
-            <>
-              <img src={photoBase64} alt="Hasil foto watermark" className="preview-img" />
-              <div className="row">
-                <button type="button" className="btn btn-secondary" onClick={startCamera}>
-                  Ulangi Foto
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+            {cameraActive && (
+              <>
+                <video ref={videoRef} autoPlay playsInline muted />
+                <div className="row">
+                  <button type="button" className="btn btn-success" onClick={ambilFotoDenganWatermark}>
+                    Jepret Foto
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={toggleCamera}>
+                    🔄 {facingMode === 'environment' ? 'Kamera Depan' : 'Kamera Belakang'}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={stopCamera}>
+                    Batal
+                  </button>
+                </div>
+              </>
+            )}
 
-        <button
-          type="submit"
-          className="btn btn-success"
-          style={{ width: '100%', padding: 14, opacity: activeButtonDisabled ? 0.5 : 1 }}
-          disabled={submitting || activeButtonDisabled}
-        >
-          {submitting
-            ? 'Mengirim...'
-            : activeButtonDisabled
-              ? `Tombol ${jenisAbsen} Sedang Terkunci`
-              : jenisAbsen === 'Izin'
-                ? `Kirim Laporan Izin (${alasanIzin})`
-                : `Kirim Laporan ${jenisAbsen}`}
-        </button>
-      </form>
-	  )}
+            {photoBase64 && (
+              <>
+                <img src={photoBase64} alt="Hasil foto watermark" className="preview-img" />
+                <div className="row">
+                  <button type="button" className="btn btn-secondary" onClick={() => startCamera()}>
+                    Ulangi Foto
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-success"
+            style={{ width: '100%', padding: 14, opacity: activeButtonDisabled ? 0.5 : 1 }}
+            disabled={submitting || activeButtonDisabled}
+          >
+            {submitting
+              ? 'Mengirim...'
+              : activeButtonDisabled
+                ? `Tombol ${jenisAbsen} Sedang Terkunci`
+                : jenisAbsen === 'Izin'
+                  ? `Kirim Laporan Izin (${alasanIzin})`
+                  : `Kirim Laporan ${jenisAbsen}`}
+          </button>
+        </form>
+      )}
     </div>
   );
 }
