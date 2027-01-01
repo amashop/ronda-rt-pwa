@@ -87,6 +87,7 @@ export default function App() {
   const [adminData, setAdminData] = useState(null);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
   const [adminTab, setAdminTab] = useState('log'); // 'log' | 'rekap'
+  const [adminTab, setAdminTab] = useState('petugas'); // 'petugas' | 'log' | 'rekap'
 
   async function loadAdminDashboard(tgl = adminDate) {
     if (!user) return;
@@ -638,6 +639,13 @@ export default function App() {
             )}
 
             <div className="row" style={{ marginTop: 12 }}>
+			  <button
+                type="button"
+                className={`btn-chip ${adminTab === 'petugas' ? 'active' : ''}`}
+                onClick={() => setAdminTab('petugas')}
+              >
+                Petugas ({adminData?.petugas_harian?.length || 0})
+              </button>
               <button
                 type="button"
                 className={`btn-chip ${adminTab === 'log' ? 'active' : ''}`}
@@ -657,7 +665,57 @@ export default function App() {
 
           {loadingAdmin && <div className="card">Memuat data...</div>}
 
-          {!loadingAdmin && adminData && adminTab === 'log' && (
+          
+		  {!loadingAdmin && adminData && adminTab === 'petugas' && (
+            <div className="card">
+              <strong>
+                Aktivitas Petugas ({adminData.petugas_harian?.length || 0} orang)
+              </strong>
+              {!adminData.petugas_harian?.length ? (
+                <p style={{ fontSize: '0.85rem', opacity: 0.75 }}>
+                  Belum ada petugas yang absen pada tanggal ini.
+                </p>
+              ) : (
+                adminData.petugas_harian.map((p, idx) => (
+                  <div
+                    key={`${p.pos}-${p.nama}-${idx}`}
+                    className="status-box"
+                    style={{ marginTop: 8, textAlign: 'left', fontSize: '0.82rem' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <strong>{p.nama}</strong>
+                      <span
+                        className={
+                          p.status === 'Izin'
+                            ? 'badge-warn'
+                            : p.status === 'Selesai'
+                              ? 'badge-ok'
+                              : 'badge-ok'
+                        }
+                      >
+                        {p.pos} • {p.status}
+                      </span>
+                    </div>
+                    {p.status === 'Izin' ? (
+                      <div style={{ marginTop: 4, opacity: 0.9 }}>
+                        Keterangan: {p.izin}
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 4, opacity: 0.9 }}>
+                        Check-in: {p.checkin} | Check-out: {p.checkout}
+                        <br />
+                        Patroli: <strong>{p.keliling}x Keliling</strong> •{' '}
+                        <strong>{p.jaga_pos}x Jaga Pos</strong>
+                      </div>
+                    )}
+                    <div style={{ marginTop: 4, fontSize: '0.76rem', opacity: 0.75 }}>
+                      Alur: {p.aktivitas.join(' → ')}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
             <div className="card">
               <strong>Log Tanggal {adminData.tanggal} ({adminData.logs.length})</strong>
               {adminData.logs.length === 0 ? (
