@@ -76,6 +76,7 @@ export default function App() {
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [facingMode, setFacingMode] = useState('environment'); // 'environment' (belakang) | 'user' (depan)
   const [photoBase64, setPhotoBase64] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -248,14 +249,16 @@ export default function App() {
     }
   }
 
-  async function startCamera() {
+  async function startCamera(mode = facingMode) {
     try {
+      stopCamera(); // Matikan kamera sebelumnya dulu supaya tidak bentrok di HP
       setPhotoBase64('');
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+        video: { facingMode: { ideal: mode }, width: { ideal: 1280 } },
         audio: false
       });
       streamRef.current = stream;
+      setFacingMode(mode);
       setCameraActive(true);
       setTimeout(() => {
         if (videoRef.current) videoRef.current.srcObject = stream;
@@ -263,6 +266,11 @@ export default function App() {
     } catch (err) {
       setFeedback({ type: 'err', text: `Kamera gagal dibuka: ${err.message}` });
     }
+  }
+
+  function toggleCamera() {
+    const nextMode = facingMode === 'environment' ? 'user' : 'environment';
+    startCamera(nextMode);
   }
 
   function stopCamera() {
@@ -943,6 +951,9 @@ export default function App() {
               <div className="row">
                 <button type="button" className="btn btn-success" onClick={ambilFotoDenganWatermark}>
                   Jepret Foto
+                </button>
+                <button type="button" className="btn btn-primary" onClick={toggleCamera}>
+                  🔄 {facingMode === 'environment' ? 'Kamera Depan' : 'Kamera Belakang'}
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={stopCamera}>
                   Batal
